@@ -163,7 +163,7 @@ struct SeasonScreen: View {
                 HStack {
                     VStack(alignment: .leading) {
                         Text(totals.fileName).lineLimit(1)
-                        Text("\(totals.games) games, imported \(totals.importedAt.formatted(date: .abbreviated, time: .omitted))")
+                        Text("\(totals.games) \(totals.games == 1 ? "game" : "games"), imported \(totals.importedAt.formatted(date: .abbreviated, time: .omitted))")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }

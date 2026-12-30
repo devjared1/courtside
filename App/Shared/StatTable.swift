@@ -18,10 +18,18 @@ struct StatTable: View {
 
     @ScaledMetric(relativeTo: .subheadline) private var rowHeight = 36.0
     @ScaledMetric(relativeTo: .subheadline) private var columnWidth = 52.0
+    @ScaledMetric(relativeTo: .subheadline) private var digitWidth = 9.5
     @ScaledMetric(relativeTo: .subheadline) private var nameWidth = 128.0
 
+    /// Season totals like "64-142" need more room than one game's numbers.
+    private func width(_ column: Int) -> CGFloat {
+        let longest = rows.map { column < $0.values.count ? $0.values[column].count : 0 }.max() ?? 0
+        return max(columnWidth, Double(longest) * digitWidth + 12)
+    }
+
     var body: some View {
-        HStack(alignment: .top, spacing: 0) {
+        let widths = columns.indices.map(width)
+        return HStack(alignment: .top, spacing: 0) {
             VStack(spacing: 0) {
                 cell("Player", isHeader: true)
                     .frame(width: nameWidth, alignment: .leading)
@@ -39,14 +47,16 @@ struct StatTable: View {
             ScrollView(.horizontal) {
                 VStack(alignment: .leading, spacing: 0) {
                     HStack(spacing: 0) {
-                        ForEach(columns, id: \.self) { cell($0, isHeader: true).frame(width: columnWidth) }
+                        ForEach(columns.indices, id: \.self) { index in
+                            cell(columns[index], isHeader: true).frame(width: widths[index])
+                        }
                     }
                     .accessibilityHidden(true)
                     ForEach(rows) { row in
                         Divider()
                         HStack(spacing: 0) {
-                            ForEach(Array(row.values.enumerated()), id: \.offset) { _, value in
-                                cell(value, isBold: row.isTotal).frame(width: columnWidth)
+                            ForEach(columns.indices, id: \.self) { index in
+                                cell(row.values[index], isBold: row.isTotal).frame(width: widths[index])
                             }
                         }
                         .accessibilityElement(children: .ignore)
