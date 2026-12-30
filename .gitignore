@@ -10,6 +10,9 @@ build/
 xcuserdata/
 .DS_Store
 
+# Real stats never belong in this public repo
+*.csv
+
 # Signing files never belong in this public repo
 *.p8
 *.p12

@@ -46,8 +46,11 @@ public struct StatLine: Hashable, Sendable {
     public var freeThrowAttempts = 0
     public var offensiveRebounds = 0
     public var defensiveRebounds = 0
+    /// Imported rebounds that were not split into offensive and defensive.
+    public var unsplitRebounds = 0
     public var assists = 0
     public var steals = 0
+    public var blocks = 0
     public var turnovers = 0
     public var fouls = 0
 
@@ -57,7 +60,7 @@ public struct StatLine: Hashable, Sendable {
     /// Field goals are twos and threes together, as in any box score.
     public var fieldGoalsMade: Int { twoMade + threeMade }
     public var fieldGoalAttempts: Int { twoAttempts + threeAttempts }
-    public var rebounds: Int { offensiveRebounds + defensiveRebounds }
+    public var rebounds: Int { offensiveRebounds + defensiveRebounds + unsplitRebounds }
 
     public var twoPercent: Double? { StatLine.percent(twoMade, twoAttempts) }
     public var threePercent: Double? { StatLine.percent(threeMade, threeAttempts) }
@@ -81,26 +84,44 @@ public struct StatLine: Hashable, Sendable {
         case .defensiveRebound: defensiveRebounds += 1
         case .assist: assists += 1
         case .steal: steals += 1
+        case .block: blocks += 1
         case .turnover: turnovers += 1
         case .foul: fouls += 1
         }
     }
 
+    /// Every stored count and the name it is saved under.
+    private static var counts: [(name: String, value: WritableKeyPath<StatLine, Int>)] {
+        [
+            ("twoMade", \.twoMade), ("twoAttempts", \.twoAttempts),
+            ("threeMade", \.threeMade), ("threeAttempts", \.threeAttempts),
+            ("freeThrowsMade", \.freeThrowsMade), ("freeThrowAttempts", \.freeThrowAttempts),
+            ("offensiveRebounds", \.offensiveRebounds), ("defensiveRebounds", \.defensiveRebounds),
+            ("unsplitRebounds", \.unsplitRebounds),
+            ("assists", \.assists), ("steals", \.steals), ("blocks", \.blocks),
+            ("turnovers", \.turnovers), ("fouls", \.fouls),
+        ]
+    }
+
     public static func + (a: StatLine, b: StatLine) -> StatLine {
         var sum = a
-        sum.twoMade += b.twoMade
-        sum.twoAttempts += b.twoAttempts
-        sum.threeMade += b.threeMade
-        sum.threeAttempts += b.threeAttempts
-        sum.freeThrowsMade += b.freeThrowsMade
-        sum.freeThrowAttempts += b.freeThrowAttempts
-        sum.offensiveRebounds += b.offensiveRebounds
-        sum.defensiveRebounds += b.defensiveRebounds
-        sum.assists += b.assists
-        sum.steals += b.steals
-        sum.turnovers += b.turnovers
-        sum.fouls += b.fouls
+        for (_, value) in counts { sum[keyPath: value] += b[keyPath: value] }
         return sum
+    }
+}
+
+/// Saved by name with anything missing read as 0, so a stat added later does not make older files
+/// unreadable.
+extension StatLine: Codable {
+    public init(from decoder: Decoder) throws {
+        self.init()
+        let saved = try decoder.singleValueContainer().decode([String: Int].self)
+        for (name, value) in StatLine.counts { self[keyPath: value] = saved[name] ?? 0 }
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        try container.encode(Dictionary(uniqueKeysWithValues: StatLine.counts.map { ($0.name, self[keyPath: $0.value]) }))
     }
 }
 
@@ -153,6 +174,7 @@ public struct BoxScore: Sendable {
     public var leaders: [Leader] {
         let categories: [(String, KeyPath<StatLine, Int>)] = [
             ("Points", \.points), ("Rebounds", \.rebounds), ("Assists", \.assists), ("Steals", \.steals),
+            ("Blocks", \.blocks),
         ]
         return categories.compactMap { name, value in
             // The first of equals, which is the lowest jersey number.

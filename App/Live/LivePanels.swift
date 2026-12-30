@@ -137,7 +137,7 @@ struct PlayerGrid: View {
     }
 }
 
-/// The twelve stats. Makes are solid and misses are outlined, so they differ by more than colour.
+/// Every stat. Makes are solid and misses are outlined, so they differ by more than colour.
 struct StatPad: View {
     let color: Color
     /// Buttons grow to fill the space they get, up to this.
@@ -149,13 +149,13 @@ struct StatPad: View {
         [.twoMade, .threeMade, .freeThrowMade],
         [.twoMissed, .threeMissed, .freeThrowMissed],
         [.offensiveRebound, .defensiveRebound, .assist],
-        [.steal, .turnover, .foul],
+        [.steal, .block, .turnover, .foul],
     ]
 
     var body: some View {
-        Grid(horizontalSpacing: 8, verticalSpacing: 8) {
+        VStack(spacing: 8) {
             ForEach(StatPad.rows, id: \.self) { row in
-                GridRow {
+                HStack(spacing: 8) {
                     ForEach(row, id: \.self) { button($0) }
                 }
             }
@@ -167,12 +167,15 @@ struct StatPad: View {
         let isArmed = armed == kind
         let isMade = kind.points > 0
         let isMissed = Self.rows[1].contains(kind)
+        let title = StatPad.title(kind)
         return Button { onTap(kind) } label: {
-            Text(StatPad.title(kind))
+            Text(title)
                 .font(.subheadline.weight(.semibold))
                 .multilineTextAlignment(.center)
-                .lineLimit(2)
-                .minimumScaleFactor(0.8)
+                // A single word shrinks to fit instead of breaking in two.
+                .lineLimit(title.contains("\n") ? 2 : 1)
+                .minimumScaleFactor(0.7)
+                .padding(.horizontal, 4)
                 .frame(maxWidth: .infinity, minHeight: 44, maxHeight: tallestButton)
                 .foregroundStyle(isMade ? Color.white : isMissed ? color : .primary)
                 .background(

@@ -56,6 +56,20 @@ enum Demo {
         return model
     }
 
+    /// Stands in for the system's file picker, which a UI test cannot drive.
+    static var pickedFile: PickedFile? {
+        guard CommandLine.arguments.contains("-demo") else { return nil }
+        let text = """
+            Player,GP,2PT Made,2PT Attempted,3PT Made,3PT Attempted,FT Made,FT Attempted,\
+            Off. Rebounds,Def. Rebounds,Assists,Steals,Blocks,Turnovers,Fouls
+            Avery Cole,6,14,30,6,20,9,12,4,11,21,9,1,12,10
+            B. Dunn,6,10,24,11,31,4,6,3,14,13,7,0,9,12
+            Casey Ellis,5,18,33,0,2,8,15,13,22,4,3,8,7,15
+            Riley Stone,4,3,9,1,5,2,2,2,5,3,2,1,4,5
+            """
+        return PickedFile(name: "season so far.csv", data: Data(text.utf8))
+    }
+
     /// The same numbers on every run, so screenshots can be compared.
     private struct Generator: RandomNumberGenerator {
         var state: UInt64

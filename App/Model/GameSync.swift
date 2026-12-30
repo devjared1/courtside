@@ -232,7 +232,9 @@ final class GameSync {
         if self.link === link { return received(message) }
 
         // The first message from a new phone has to be a hello.
-        guard case .hello(let hello) = message, hello.version == PeerHello.currentVersion else { return link.close() }
+        guard case .hello(let hello) = message else { return link.close() }
+        // Reading our version tells the guest's user to update, and it hangs up.
+        guard hello.version == PeerHello.currentVersion else { return link.send(self.hello(pairing)) }
         if self.link != nil, peerID != hello.deviceID {
             // The guest hangs up when it reads this.
             return link.send(.busy)

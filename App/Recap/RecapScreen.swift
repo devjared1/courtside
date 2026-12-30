@@ -147,7 +147,9 @@ private struct LineScore: View {
                             .font(.headline)
                             .foregroundStyle(side.color)
                             .frame(maxWidth: .infinity, alignment: .leading)
-                        ForEach(game.periods, id: \.self) { Text("\(game.points(side, in: .period($0)))") }
+                        ForEach(game.periods, id: \.self) { period in
+                            Text(game.hasPlayed(period) ? "\(game.points(side, in: .period(period)))" : "–")
+                        }
                         Text("\(game.points(side))").font(.title2.bold())
                     }
                 }
@@ -180,6 +182,7 @@ private struct Comparison: View {
                 count("Def. rebounds", \.defensiveRebounds)
                 count("Assists", \.assists)
                 count("Steals", \.steals)
+                count("Blocks", \.blocks)
                 count("Turnovers", \.turnovers)
                 count("Fouls", \.fouls)
             }

@@ -16,7 +16,8 @@ public enum GameResult: String, Sendable {
     case tie = "T"
 }
 
-/// One team's finished games added together. A game still being played is not included.
+/// One team's finished games and imported totals added together. A game still being played is not
+/// included.
 public struct SeasonStats: Sendable {
     public struct PlayerGame: Identifiable, Sendable {
         public let game: Game
@@ -28,23 +29,35 @@ public struct SeasonStats: Sendable {
         public let player: Player
         /// Newest first. Only games in which the player has at least one stat.
         public let games: [PlayerGame]
+        /// Totals from before the app was used, not split into games.
+        public let importedGames: Int
+        public let importedLine: StatLine
+        /// Games and imported totals together.
         public let line: StatLine
         public var id: UUID { player.id }
-        public var gamesPlayed: Int { games.count }
+        public var gamesPlayed: Int { games.count + importedGames }
     }
 
     public let teamID: UUID
     public let teamName: String
     /// Newest first.
     public let games: [Game]
+    public let imports: [SeasonImport]
     public let rows: [Row]
     public let total: StatLine
     public let wins: Int
     public let losses: Int
     public let ties: Int
 
+    public var gamesPlayed: Int { games.count + imports.reduce(0) { $0 + $1.games } }
+    public var isEmpty: Bool { games.isEmpty && imports.isEmpty }
+
     /// - Parameter season: a `Season.label`, or nil for every season.
-    public init(teamID: UUID, games allGames: [Game], season: String?, calendar: Calendar = .current) {
+    public init(
+        teamID: UUID, games allGames: [Game], imports allImports: [SeasonImport] = [], season: String?,
+        calendar: Calendar = .current
+    ) {
+        let imports = allImports.filter { $0.teamID == teamID && (season == nil || $0.season == season) }
         let games = allGames
             .filter { $0.info.isFinal && $0.side(ofTeam: teamID) != nil }
             .filter { season == nil || Season.label(for: $0.info.date, calendar: calendar) == season }
@@ -69,16 +82,30 @@ public struct SeasonStats: Sendable {
             }
         }
 
+        var importedGames: [UUID: Int] = [:]
+        var importedLines: [UUID: StatLine] = [:]
+        for totals in imports.flatMap(\.players) {
+            total = total + totals.line
+            if players[totals.player.id] == nil { players[totals.player.id] = totals.player }
+            importedGames[totals.player.id, default: 0] += totals.games
+            importedLines[totals.player.id] = (importedLines[totals.player.id] ?? StatLine()) + totals.line
+        }
+
         self.teamID = teamID
         self.games = games
-        self.teamName = games.first.flatMap { game in game.side(ofTeam: teamID).map { game.team($0).name } } ?? ""
+        self.imports = imports
+        self.teamName = games.first.flatMap { game in game.side(ofTeam: teamID).map { game.team($0).name } } ?? imports.first?.teamName ?? ""
         self.total = total
-        wins = results[.win] ?? 0
-        losses = results[.loss] ?? 0
+        wins = imports.reduce(results[.win] ?? 0) { $0 + $1.wins }
+        losses = imports.reduce(results[.loss] ?? 0) { $0 + $1.losses }
         ties = results[.tie] ?? 0
         rows = players.values.sorted(by: Player.jerseyOrder).map { player in
             let own = playerGames[player.id] ?? []
-            return Row(player: player, games: own, line: own.reduce(StatLine()) { $0 + $1.line })
+            let imported = importedLines[player.id] ?? StatLine()
+            return Row(
+                player: player, games: own, importedGames: importedGames[player.id] ?? 0, importedLine: imported,
+                line: own.reduce(imported) { $0 + $1.line }
+            )
         }
     }
 
@@ -91,11 +118,14 @@ public struct SeasonStats: Sendable {
         return own == other ? .tie : (own > other ? .win : .loss)
     }
 
-    /// Seasons a team has finished games in, newest first.
-    public static func seasons(for teamID: UUID, in games: [Game], calendar: Calendar = .current) -> [String] {
+    /// Seasons a team has finished games or imported totals in, newest first.
+    public static func seasons(
+        for teamID: UUID, in games: [Game], imports: [SeasonImport] = [], calendar: Calendar = .current
+    ) -> [String] {
         let labels = games
             .filter { $0.info.isFinal && $0.side(ofTeam: teamID) != nil }
             .map { Season.label(for: $0.info.date, calendar: calendar) }
+            + imports.filter { $0.teamID == teamID }.map(\.season)
         return Set(labels).sorted(by: >)
     }
 }

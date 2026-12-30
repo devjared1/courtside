@@ -40,7 +40,8 @@ public enum CSV {
 
     public static func season(_ stats: SeasonStats) -> String {
         let averages: [(String, KeyPath<StatLine, Int>)] = [
-            ("PPG", \.points), ("RPG", \.rebounds), ("APG", \.assists), ("SPG", \.steals), ("TOPG", \.turnovers),
+            ("PPG", \.points), ("RPG", \.rebounds), ("APG", \.assists), ("SPG", \.steals),
+            ("BPG", \.blocks), ("TOPG", \.turnovers),
         ]
         let percents: [(String, KeyPath<StatLine, Double?>)] = [
             ("2P%", \.twoPercent), ("3P%", \.threePercent), ("FG%", \.fieldGoalPercent), ("FT%", \.freeThrowPercent),
@@ -52,13 +53,13 @@ public enum CSV {
         }
         var rows = [["No", "Player", "GP"] + lineHeader + averages.map { $0.0 } + percents.map { $0.0 }]
         rows += stats.rows.map { row($0.player.number, $0.player.displayName, $0.gamesPlayed, $0.line) }
-        rows.append(row("", "Total", stats.games.count, stats.total))
+        rows.append(row("", "Total", stats.gamesPlayed, stats.total))
         return text(rows)
     }
 
     static let lineHeader = [
         "PTS", "2PM", "2PA", "3PM", "3PA", "FGM", "FGA", "FTM", "FTA",
-        "OREB", "DREB", "REB", "AST", "STL", "TOV", "PF",
+        "OREB", "DREB", "REB", "AST", "STL", "BLK", "TOV", "PF",
     ]
 
     static func fields(_ line: StatLine) -> [String] {
@@ -66,7 +67,7 @@ public enum CSV {
             line.points, line.twoMade, line.twoAttempts, line.threeMade, line.threeAttempts,
             line.fieldGoalsMade, line.fieldGoalAttempts, line.freeThrowsMade, line.freeThrowAttempts,
             line.offensiveRebounds, line.defensiveRebounds, line.rebounds,
-            line.assists, line.steals, line.turnovers, line.fouls,
+            line.assists, line.steals, line.blocks, line.turnovers, line.fouls,
         ].map(String.init)
     }
 
@@ -75,6 +76,54 @@ public enum CSV {
     /// Starts with a byte order mark, or Excel garbles accented names.
     static func text(_ rows: [[String]]) -> String {
         "\u{FEFF}" + rows.map { $0.map(escape).joined(separator: ",") }.joined(separator: "\r\n") + "\r\n"
+    }
+
+    /// The rows of a CSV, whether it is separated by commas, semicolons or tabs. Blank rows are left out.
+    static func records(_ text: String) -> [[String]] {
+        let text = String(text.unicodeScalars.drop { $0 == "\u{FEFF}" })
+        let separators: [Character] = [",", ";", "\t"]
+        // Whichever one the file uses most.
+        let counts = separators.map { separator in text.reduce(0) { $1 == separator ? $0 + 1 : $0 } }
+        let separator = zip(separators, counts).max { $0.1 < $1.1 }?.0 ?? ","
+
+        var records: [[String]] = []
+        var record: [String] = []
+        var field = ""
+        var isQuoted = false
+        func endRecord() {
+            record.append(field)
+            if record.contains(where: { !$0.allSatisfy(\.isWhitespace) }) { records.append(record) }
+            record = []
+            field = ""
+        }
+
+        var index = text.startIndex
+        while index < text.endIndex {
+            let character = text[index]
+            index = text.index(after: index)
+            if isQuoted {
+                if character != "\"" {
+                    field.append(character)
+                } else if index < text.endIndex, text[index] == "\"" {
+                    field.append(character)
+                    index = text.index(after: index)
+                } else {
+                    isQuoted = false
+                }
+            } else if character == "\"", field.allSatisfy(\.isWhitespace) {
+                field = ""
+                isQuoted = true
+            } else if character == separator {
+                record.append(field)
+                field = ""
+            } else if character.isNewline {
+                endRecord()
+            } else {
+                field.append(character)
+            }
+        }
+        endRecord()
+        return records
     }
 
     static func escape(_ field: String) -> String {

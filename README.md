@@ -3,10 +3,11 @@
 An iPhone and iPad app for tracking basketball stats during a live game. It works with no internet connection.
 
 - **Track live.** Tap a player and a stat, in either order. Undo takes back your last tap, and any play can be edited later.
-- **Stats.** 2PT, 3PT and free throws (made and attempted), offensive and defensive rebounds, assists, steals, turnovers and fouls.
+- **Stats.** 2PT, 3PT and free throws (made and attempted), offensive and defensive rebounds, assists, steals, blocks, turnovers and fouls.
 - **Second tracker (optional).** Someone else tracks the opponent on their own phone, and both phones show both teams.
 - **Recaps.** By quarter, half or game, with a halftime recap when the second quarter ends.
 - **History and season totals.** Per team and per player, as totals or per game.
+- **Import.** Bring in the season so far from a CSV of totals.
 - **Export.** Box score, play by play and season as CSV.
 
 Screenshots from the latest build are on the [`screenshots`](../../tree/screenshots) branch.
@@ -19,6 +20,29 @@ Screenshots from the latest build are on the [`screenshots`](../../tree/screensh
 The phones connect directly to each other, encrypted with a key made from the code. Both need Wi-Fi turned on, but not a Wi-Fi network. If they lose touch, both keep recording and catch up when they reconnect. Keep the app open on both phones after the game until the scores match.
 
 If nobody is tracking the opponent, tap **+** by their score to add points.
+
+## Importing the season so far
+
+On the Season tab, pick the team and open **••• > Import totals (CSV)**. Check the players and the number of games, then tap **Import**. Nothing is saved before that.
+
+The file needs a row of column names, then one row per player. Columns can be in any order, and any that are missing count as 0:
+
+| Stat | Column names, for example |
+| --- | --- |
+| Player | `Player` or `Name`, and `No` for the jersey number |
+| Games played | `GP` |
+| 2-pointers | `2PM` and `2PA`, or `FGM` and `FGA` (threes are taken out) |
+| 3-pointers | `3PM` and `3PA` |
+| Free throws | `FTM` and `FTA` |
+| Rebounds | `OREB` and `DREB`, or `REB` alone |
+| The rest | `AST`, `STL`, `BLK`, `TOV`, `PF` |
+
+Spelled-out names such as "Free Throws Made" and `two_point_attempts` work too, and so does a single column with "5-10". The numbers have to be totals, not averages.
+
+- Imported totals are added to the games finished in the app, so leave those games out of the file.
+- One file can cover any number of games, and several files add up.
+- An import can be removed again at the bottom of the Season tab.
+- Imports stay on the phone they were made on. They are not sent to the second tracker.
 
 ## How stats are counted
 
@@ -61,4 +85,4 @@ Then run **Actions > TestFlight > Run workflow**. Once Apple has processed the b
 | `UITests` | Plays a whole game with made-up data and takes the screenshots. |
 | `project.yml` | The Xcode project, generated with [XcodeGen](https://github.com/yonaskolb/XcodeGen). |
 
-This repo is public. Keep real rosters, exports and signing files out of it.
+This repo is public. Keep real rosters, stats, exports and signing files out of it.

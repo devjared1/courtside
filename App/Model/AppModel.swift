@@ -11,6 +11,8 @@ final class AppModel {
     private(set) var teams: [Team] = []
     /// Newest first.
     private(set) var games: [Game] = []
+    /// Season totals from before the app was used. Not shared with a second phone.
+    private(set) var imports: [SeasonImport] = []
     /// Shown in an alert.
     private(set) var problem: String?
     var hasProblem: Bool {
@@ -36,6 +38,7 @@ final class AppModel {
         let contents = try store.load()
         teams = contents.teams
         games = contents.games
+        imports = contents.imports
         sortGames()
         if !contents.unreadable.isEmpty {
             problem = "Some saved data could not be read and was left out: "
@@ -144,6 +147,23 @@ final class AppModel {
     func deleteTeam(_ id: UUID) {
         teams.removeAll { $0.id == id }
         attempt { try store.save(teams) }
+    }
+
+    // MARK: Imported totals
+
+    /// Saves the totals, and adds players the team does not have yet to its roster.
+    func addImport(_ totals: SeasonImport, newPlayers: [Player]) {
+        if !newPlayers.isEmpty, var team = teams.first(where: { $0.id == totals.teamID }) {
+            team.players += newPlayers
+            saveTeam(team)
+        }
+        imports.append(totals)
+        attempt { try store.save(imports) }
+    }
+
+    func deleteImport(_ id: UUID) {
+        imports.removeAll { $0.id == id }
+        attempt { try store.save(imports) }
     }
 
     // MARK: Saving

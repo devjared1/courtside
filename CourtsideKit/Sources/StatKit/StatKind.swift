@@ -12,6 +12,7 @@ public enum StatKind: String, Codable, CaseIterable, Sendable {
     case defensiveRebound = "rebound_def"
     case assist
     case steal
+    case block
     case turnover
     case foul
 
@@ -39,6 +40,7 @@ public enum StatKind: String, Codable, CaseIterable, Sendable {
         case .defensiveRebound: return "Defensive rebound"
         case .assist: return "Assist"
         case .steal: return "Steal"
+        case .block: return "Block"
         case .turnover: return "Turnover"
         case .foul: return "Foul"
         }

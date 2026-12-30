@@ -13,7 +13,7 @@ final class BoxScoreTests: XCTestCase {
         XCTAssertEqual([line.fieldGoalsMade, line.fieldGoalAttempts], [2, 4])
         XCTAssertEqual([line.freeThrowsMade, line.freeThrowAttempts], [1, 2])
         XCTAssertEqual([line.offensiveRebounds, line.defensiveRebounds, line.rebounds], [1, 1, 2])
-        XCTAssertEqual([line.assists, line.steals, line.turnovers, line.fouls], [1, 1, 1, 1])
+        XCTAssertEqual([line.assists, line.steals, line.blocks, line.turnovers, line.fouls], [1, 1, 1, 1, 1])
         XCTAssertEqual(line.fieldGoalPercent, 50)
     }
 
@@ -35,6 +35,18 @@ final class BoxScoreTests: XCTestCase {
         XCTAssertEqual(game.periods, [1, 2, 3, 4, 5])
         XCTAssertEqual(StatScope.period(5).label(format: .quarters), "OT")
         XCTAssertEqual(StatScope.period(6).label(format: .quarters), "2OT")
+    }
+
+    func testPeriodsNotPlayedYet() {
+        var game = makeGame()
+        XCTAssertFalse(game.hasPlayed(1))
+        game.play([.foul], by: ann)
+        XCTAssertTrue(game.hasPlayed(1))
+        game.setPeriod(3)
+        // Nobody did anything in the second quarter, but it was played.
+        XCTAssertEqual((1...4).map(game.hasPlayed), [true, true, false, false])
+        game.setFinal(true)
+        XCTAssertEqual((1...4).map(game.hasPlayed), [true, true, true, false])
     }
 
     func testHalvesFormat() {

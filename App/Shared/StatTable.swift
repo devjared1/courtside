@@ -92,7 +92,7 @@ struct StatTable: View {
 }
 
 extension StatTable {
-    static let countColumns = ["PTS", "2PT", "3PT", "FG", "FT", "OR", "DR", "REB", "AST", "STL", "TO", "PF"]
+    static let countColumns = ["PTS", "2PT", "3PT", "FG", "FT", "OR", "DR", "REB", "AST", "STL", "BLK", "TO", "PF"]
 
     /// Shots read made-attempted.
     static func counts(_ line: StatLine) -> [String] {
@@ -103,15 +103,17 @@ extension StatTable {
             "\(line.fieldGoalsMade)-\(line.fieldGoalAttempts)",
             "\(line.freeThrowsMade)-\(line.freeThrowAttempts)",
             "\(line.offensiveRebounds)", "\(line.defensiveRebounds)", "\(line.rebounds)",
-            "\(line.assists)", "\(line.steals)", "\(line.turnovers)", "\(line.fouls)",
+            "\(line.assists)", "\(line.steals)", "\(line.blocks)", "\(line.turnovers)", "\(line.fouls)",
         ]
     }
 
-    static let averageColumns = ["PTS", "REB", "AST", "STL", "TO", "PF", "2P%", "3P%", "FG%", "FT%"]
+    static let averageColumns = ["PTS", "REB", "AST", "STL", "BLK", "TO", "PF", "2P%", "3P%", "FG%", "FT%"]
 
     static func averages(_ line: StatLine, games: Int) -> [String] {
-        let perGame = [line.points, line.rebounds, line.assists, line.steals, line.turnovers, line.fouls]
-            .map { games == 0 ? "–" : (Double($0) / Double(games)).oneDecimal }
+        let counts = [
+            line.points, line.rebounds, line.assists, line.steals, line.blocks, line.turnovers, line.fouls,
+        ]
+        let perGame = counts.map { games == 0 ? "–" : (Double($0) / Double(games)).oneDecimal }
         let percents = [line.twoPercent, line.threePercent, line.fieldGoalPercent, line.freeThrowPercent]
             .map { $0.map(\.oneDecimal) ?? "–" }
         return perGame + percents

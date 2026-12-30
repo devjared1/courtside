@@ -50,6 +50,12 @@ public struct Game: Codable, Identifiable, Hashable, Sendable {
         return Array(1...max(info.format.regulationPeriods, info.currentPeriod, lastWithStats))
     }
 
+    /// False for a period that has not been played yet, which is not the same as nobody scoring in it.
+    public func hasPlayed(_ period: Int) -> Bool {
+        period < info.currentPeriod || (info.isFinal && period == info.currentPeriod)
+            || events.contains { !$0.isDeleted && $0.period == period }
+    }
+
     // MARK: Changing
     //
     // Each change returns the patch to send to the other phone.

@@ -31,6 +31,10 @@ final class CourtsideUITests: XCTestCase {
         expectLastPlay("Casey Ellis · 2PT made")
 
         // The shooter stays selected between free throws.
+        tap(app.buttons["player-10"])
+        tap(app.buttons["stat-block"])
+        expectLastPlay("Devon Frost · Block")
+
         tap(app.buttons["player-23"])
         tap(app.buttons["stat-ft_made"])
         tap(app.buttons["stat-ft_miss"])
@@ -85,6 +89,27 @@ final class CourtsideUITests: XCTestCase {
         tap(row("Hawks"))
         XCTAssertTrue(row("Emery Gray").waitForExistence(timeout: 5))
         shot("10-roster")
+    }
+
+    func testImportSeasonTotals() {
+        tap(app.buttons["Season"])
+        tap(app.buttons["seasonMenu"])
+        tap(app.buttons["Import totals (CSV)"])
+        XCTAssertTrue(app.buttons["confirmImport"].waitForExistence(timeout: 5), "the file was not read")
+        shot("11-import")
+        tap(app.buttons["confirmImport"])
+
+        let imported = app.staticTexts["season so far.csv"]
+        XCTAssertTrue(imported.waitForExistence(timeout: 5), "the totals are not on the season screen")
+        app.swipeUp()
+        shot("12-season-with-import")
+
+        // Not on the roster before, so the import added them.
+        tap(app.buttons["Teams"])
+        tap(row("Hawks"))
+        app.swipeUp()
+        XCTAssertTrue(row("Riley Stone").waitForExistence(timeout: 5), "the new player is not on the roster")
+        XCTAssertFalse(row("B. Dunn").exists, "B. Dunn was not matched to Blake Dunn")
     }
 
     // MARK: Helpers

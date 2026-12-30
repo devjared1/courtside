@@ -1,5 +1,6 @@
 import StatKit
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct SeasonScreen: View {
     @Environment(AppModel.self) private var model
@@ -7,19 +8,26 @@ struct SeasonScreen: View {
     /// Nil for every season.
     @State private var season: String?
     @State private var showsAverages = false
+    @State private var isPickingFile = false
+    @State private var pickedFile: PickedFile?
+    @State private var fileProblem: String?
+    @State private var deleting: SeasonImport?
 
     private struct TeamChoice: Identifiable {
         let id: UUID
         let name: String
     }
 
-    /// The user's teams, then every other team with a finished game.
+    /// The user's teams, then every other team with a finished game or imported totals.
     private var choices: [TeamChoice] {
         var choices = model.myTeams.map { TeamChoice(id: $0.id, name: $0.name) }
         for game in model.games where game.info.isFinal {
             for team in [game.us, game.them] where !choices.contains(where: { $0.id == team.teamID }) {
                 choices.append(TeamChoice(id: team.teamID, name: team.name))
             }
+        }
+        for totals in model.imports where !choices.contains(where: { $0.id == totals.teamID }) {
+            choices.append(TeamChoice(id: totals.teamID, name: totals.teamName))
         }
         return choices
     }
@@ -34,21 +42,57 @@ struct SeasonScreen: View {
                 } else {
                     ContentUnavailableView(
                         "No season yet", systemImage: "chart.bar",
-                        description: Text("Totals appear here once you finish a game.")
+                        description: Text("Add your team on the Teams tab. Totals appear here once you finish a game or import them.")
                     )
                 }
             }
             .navigationTitle("Season")
         }
-        .onChange(of: teamID, initial: true) { _, teamID in
-            season = teamID.flatMap { SeasonStats.seasons(for: $0, in: model.games).first }
+        .onChange(of: teamID, initial: true) { _, teamID in showLatestSeason(of: teamID) }
+        .fileImporter(
+            isPresented: $isPickingFile, allowedContentTypes: [.commaSeparatedText, .tabSeparatedText, .plainText]
+        ) { result in
+            do { pickedFile = try PickedFile(result.get()) } catch { fileProblem = error.localizedDescription }
+        }
+        .sheet(item: $pickedFile) { file in
+            if let team = model.teams.first(where: { $0.id == teamID }) {
+                ImportScreen(file: file, team: team) { showLatestSeason(of: team.id) }
+            }
+        }
+        .alert("The file could not be opened", isPresented: isShowing($fileProblem), presenting: fileProblem) { _ in
+            Button("OK", role: .cancel) {}
+        } message: { Text($0) }
+        .alert("Remove these imported totals?", isPresented: isShowing($deleting), presenting: deleting) { totals in
+            Button("Remove", role: .destructive) {
+                model.deleteImport(totals.id)
+                // That may have been all there was in the season on screen.
+                showLatestSeason(of: teamID)
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: { totals in
+            Text("The stats from \(totals.fileName) will no longer count toward the season. Players stay on the roster.")
         }
     }
 
+    private func isShowing<Item>(_ item: Binding<Item?>) -> Binding<Bool> {
+        Binding(get: { item.wrappedValue != nil }, set: { if !$0 { item.wrappedValue = nil } })
+    }
+
+    private func showLatestSeason(of teamID: UUID?) {
+        season = teamID.flatMap { SeasonStats.seasons(for: $0, in: model.games, imports: model.imports).first }
+    }
+
+    private func pickFile() {
+        #if DEBUG
+        if let file = Demo.pickedFile { return pickedFile = file }
+        #endif
+        isPickingFile = true
+    }
+
     private func content(_ choices: [TeamChoice], _ teamID: UUID) -> some View {
-        let stats = SeasonStats(teamID: teamID, games: model.games, season: season)
+        let stats = SeasonStats(teamID: teamID, games: model.games, imports: model.imports, season: season)
         let name = choices.first { $0.id == teamID }?.name ?? stats.teamName
-        let seasons = SeasonStats.seasons(for: teamID, in: model.games)
+        let seasons = SeasonStats.seasons(for: teamID, in: model.games, imports: model.imports)
         return ScrollView {
             VStack(spacing: 16) {
                 HStack {
@@ -61,10 +105,13 @@ struct SeasonScreen: View {
                         Text("All seasons").tag(String?.none)
                     }
                 }
-                if stats.games.isEmpty {
+                if stats.isEmpty {
                     ContentUnavailableView(
                         "No finished games", systemImage: "chart.bar",
-                        description: Text("A game counts toward the season once you finish it.")
+                        description: Text(
+                            "A game counts toward the season once you finish it. "
+                                + "Tap ••• to import stats from before you used the app."
+                        )
                     )
                 } else {
                     TeamSummary(stats: stats)
@@ -79,22 +126,52 @@ struct SeasonScreen: View {
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
+                    if !stats.imports.isEmpty { imported(stats.imports) }
                 }
             }
             .padding()
         }
         .background(Color(.systemGroupedBackground))
         .toolbar {
-            if !stats.games.isEmpty {
-                let label = season ?? "all seasons"
-                ShareCSVButton(
-                    title: "Export season", file: CSVFile(name: "\(name) \(label)") { [stats] in CSV.season(stats) }
-                )
+            Menu {
+                // Imported players are matched to the roster, so the team has to be in the library.
+                if model.teams.contains(where: { $0.id == teamID }) {
+                    Button(action: pickFile) { Label("Import totals (CSV)", systemImage: "square.and.arrow.down") }
+                }
+                if !stats.isEmpty {
+                    let label = season ?? "all seasons"
+                    ShareCSVButton(
+                        title: "Export season (CSV)",
+                        file: CSVFile(name: "\(name) \(label)") { [stats] in CSV.season(stats) }
+                    )
+                }
+            } label: {
+                Label("Import and export", systemImage: "ellipsis.circle")
             }
+            .accessibilityIdentifier("seasonMenu")
         }
         .navigationDestination(for: UUID.self) { playerID in
             if let row = stats.rows.first(where: { $0.id == playerID }) {
                 PlayerSeasonScreen(row: row, teamID: teamID)
+            }
+        }
+    }
+
+    private func imported(_ imports: [SeasonImport]) -> some View {
+        Panel(title: "Imported totals") {
+            ForEach(imports) { totals in
+                HStack {
+                    VStack(alignment: .leading) {
+                        Text(totals.fileName).lineLimit(1)
+                        Text("\(totals.games) games, imported \(totals.importedAt.formatted(date: .abbreviated, time: .omitted))")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Button("Remove", role: .destructive) { deleting = totals }
+                        .buttonStyle(.bordered)
+                        .accessibilityLabel("Remove \(totals.fileName)")
+                }
             }
         }
     }
@@ -109,7 +186,7 @@ struct SeasonScreen: View {
                 values: values(row.line, row.gamesPlayed), link: row.id
             )
         }
-        rows.append(.init(id: "total", name: "Team", values: values(stats.total, stats.games.count), isTotal: true))
+        rows.append(.init(id: "total", name: "Team", values: values(stats.total, stats.gamesPlayed), isTotal: true))
         return StatTable(
             columns: ["GP"] + (showsAverages ? StatTable.averageColumns : StatTable.countColumns), rows: rows
         )
@@ -120,7 +197,7 @@ private struct TeamSummary: View {
     let stats: SeasonStats
 
     var body: some View {
-        let games = Double(stats.games.count)
+        let games = Double(max(stats.gamesPlayed, 1))
         let line = stats.total
         let items = [
             ("Record", record),
@@ -155,7 +232,7 @@ private struct PlayerSeasonScreen: View {
 
     var body: some View {
         ScrollView {
-            if row.games.isEmpty {
+            if row.gamesPlayed == 0 {
                 ContentUnavailableView("No stats yet", systemImage: "chart.bar")
             } else {
                 VStack(spacing: 16) {
@@ -178,7 +255,10 @@ private struct PlayerSeasonScreen: View {
                 id: entry.id.uuidString, number: day, name: opponent, values: StatTable.counts(entry.line)
             )
         }
-        return games + [.init(id: "total", name: "Total", values: StatTable.counts(row.line), isTotal: true)]
+        let imported = row.importedGames == 0 ? [] : [StatTable.Row(
+            id: "imported", name: "Imported (\(row.importedGames))", values: StatTable.counts(row.importedLine)
+        )]
+        return games + imported + [StatTable.Row(id: "total", name: "Total", values: StatTable.counts(row.line), isTotal: true)]
     }
 
     private var averages: StatTable.Row {

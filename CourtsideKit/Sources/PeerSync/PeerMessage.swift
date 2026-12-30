@@ -15,7 +15,8 @@ public enum PeerMessage: Codable, Hashable, Sendable {
 
 public struct PeerHello: Codable, Hashable, Sendable {
     /// Raise this when an older app could not read the messages.
-    public static let currentVersion = 1
+    /// 2 added blocks.
+    public static let currentVersion = 2
 
     public var version: Int
     public var deviceID: UUID
