@@ -1,0 +1,102 @@
+# Builds and tests on a macOS runner, and publishes screenshots of every screen to the
+# "screenshots" branch so the app can be looked at without a Mac.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  kit:
+    name: Stats and sync tests
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - run: bash ../ci/run.sh "Stats and sync tests" swift test
+        working-directory: CourtsideKit
+
+  app:
+    name: App on ${{ matrix.device }}
+    runs-on: macos-26
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - device: iPhone 17
+            folder: iphone
+          - device: iPad (A16)
+            folder: ipad
+    steps:
+      - uses: actions/checkout@v7
+      - run: brew install xcodegen
+      - run: xcodegen generate
+      - name: Build
+        run: >
+          bash ci/run.sh "Build" xcodebuild build-for-testing
+          -project Courtside.xcodeproj -scheme Courtside
+          -destination "platform=iOS Simulator,name=${{ matrix.device }},OS=latest"
+          -derivedDataPath build/DerivedData
+      - name: UI tests
+        run: >
+          bash ci/run.sh "UI tests" xcodebuild test-without-building
+          -project Courtside.xcodeproj -scheme Courtside
+          -destination "platform=iOS Simulator,name=${{ matrix.device }},OS=latest"
+          -derivedDataPath build/DerivedData -resultBundlePath build/ui.xcresult
+      - name: Collect screenshots
+        if: ${{ !cancelled() && hashFiles('build/ui.xcresult/Info.plist') != '' }}
+        run: bash ci/export-screenshots.sh build/ui.xcresult build/screenshots
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: screenshots-${{ matrix.folder }}
+          path: build/screenshots
+          if-no-files-found: ignore
+
+  screenshots:
+    name: Publish screenshots
+    needs: app
+    # Also after a failed test: the pictures help to see why.
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/site"
+          for folder in iphone ipad; do
+            gh run download "$GITHUB_RUN_ID" --name "screenshots-$folder" --dir "$RUNNER_TEMP/site/$folder" || true
+          done
+      - name: Push to the screenshots branch
+        run: |
+          cd "$RUNNER_TEMP/site"
+          {
+            echo "# Screenshots"
+            echo
+            echo "From commit $GITHUB_SHA. Teams and players are made up."
+            for folder in iphone ipad; do
+              [ -d "$folder" ] || continue
+              printf '\n## %s\n\n' "$folder"
+              for image in "$folder"/*.png; do echo "<img src=\"$image\" width=\"320\" alt=\"$(basename "$image" .png)\">"; done
+            done
+          } > README.md
+          # One commit, replaced on every run, so old pictures do not pile up in the repo.
+          git init -q -b screenshots
+          git add .
+          git -c user.name="github-actions[bot]" \
+              -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -qm "Screenshots from $GITHUB_SHA"
+          git push -f "https://x-access-token:${{ github.token }}@github.com/$GITHUB_REPOSITORY.git" screenshots

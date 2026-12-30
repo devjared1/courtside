@@ -1,0 +1,187 @@
+import StatKit
+import SwiftUI
+
+struct SeasonScreen: View {
+    @Environment(AppModel.self) private var model
+    @State private var chosenTeam: UUID?
+    /// Nil for every season.
+    @State private var season: String?
+    @State private var showsAverages = false
+
+    private struct TeamChoice: Identifiable {
+        let id: UUID
+        let name: String
+    }
+
+    /// The user's teams, then every other team with a finished game.
+    private var choices: [TeamChoice] {
+        var choices = model.myTeams.map { TeamChoice(id: $0.id, name: $0.name) }
+        for game in model.games where game.info.isFinal {
+            for team in [game.us, game.them] where !choices.contains(where: { $0.id == team.teamID }) {
+                choices.append(TeamChoice(id: team.teamID, name: team.name))
+            }
+        }
+        return choices
+    }
+
+    var body: some View {
+        let choices = self.choices
+        let teamID = choices.first { $0.id == chosenTeam }?.id ?? choices.first?.id
+        NavigationStack {
+            Group {
+                if let teamID {
+                    content(choices, teamID)
+                } else {
+                    ContentUnavailableView(
+                        "No season yet", systemImage: "chart.bar",
+                        description: Text("Totals appear here once you finish a game.")
+                    )
+                }
+            }
+            .navigationTitle("Season")
+        }
+        .onChange(of: teamID, initial: true) { _, teamID in
+            season = teamID.flatMap { SeasonStats.seasons(for: $0, in: model.games).first }
+        }
+    }
+
+    private func content(_ choices: [TeamChoice], _ teamID: UUID) -> some View {
+        let stats = SeasonStats(teamID: teamID, games: model.games, season: season)
+        let name = choices.first { $0.id == teamID }?.name ?? stats.teamName
+        let seasons = SeasonStats.seasons(for: teamID, in: model.games)
+        return ScrollView {
+            VStack(spacing: 16) {
+                HStack {
+                    Picker("Team", selection: Binding(get: { teamID }, set: { chosenTeam = $0 })) {
+                        ForEach(choices) { Text($0.name).tag($0.id) }
+                    }
+                    Spacer()
+                    Picker("Season", selection: $season) {
+                        ForEach(seasons, id: \.self) { Text($0).tag(Optional($0)) }
+                        Text("All seasons").tag(String?.none)
+                    }
+                }
+                if stats.games.isEmpty {
+                    ContentUnavailableView(
+                        "No finished games", systemImage: "chart.bar",
+                        description: Text("A game counts toward the season once you finish it.")
+                    )
+                } else {
+                    TeamSummary(stats: stats)
+                    Picker("Show", selection: $showsAverages) {
+                        Text("Totals").tag(false)
+                        Text("Per game").tag(true)
+                    }
+                    .pickerStyle(.segmented)
+                    Panel(title: "Players") {
+                        table(stats)
+                        Text("GP counts games where the player has at least one stat.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            }
+            .padding()
+        }
+        .background(Color(.systemGroupedBackground))
+        .toolbar {
+            if !stats.games.isEmpty {
+                let label = season ?? "all seasons"
+                ShareCSVButton(
+                    title: "Export season", file: CSVFile(name: "\(name) \(label)") { [stats] in CSV.season(stats) }
+                )
+            }
+        }
+        .navigationDestination(for: UUID.self) { playerID in
+            if let row = stats.rows.first(where: { $0.id == playerID }) {
+                PlayerSeasonScreen(row: row, teamID: teamID)
+            }
+        }
+    }
+
+    private func table(_ stats: SeasonStats) -> some View {
+        func values(_ line: StatLine, _ games: Int) -> [String] {
+            ["\(games)"] + (showsAverages ? StatTable.averages(line, games: games) : StatTable.counts(line))
+        }
+        var rows = stats.rows.map { row in
+            StatTable.Row(
+                id: row.id.uuidString, number: row.player.number, name: row.player.displayName,
+                values: values(row.line, row.gamesPlayed), link: row.id
+            )
+        }
+        rows.append(.init(id: "total", name: "Team", values: values(stats.total, stats.games.count), isTotal: true))
+        return StatTable(
+            columns: ["GP"] + (showsAverages ? StatTable.averageColumns : StatTable.countColumns), rows: rows
+        )
+    }
+}
+
+private struct TeamSummary: View {
+    let stats: SeasonStats
+
+    var body: some View {
+        let games = Double(stats.games.count)
+        let line = stats.total
+        let items = [
+            ("Record", record),
+            ("Points per game", (Double(line.points) / games).oneDecimal),
+            ("Rebounds per game", (Double(line.rebounds) / games).oneDecimal),
+            ("Field goals", line.fieldGoalPercent.percentText),
+            ("3-pointers", line.threePercent.percentText),
+            ("Free throws", line.freeThrowPercent.percentText),
+        ]
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 100), alignment: .topLeading)], spacing: 16) {
+            ForEach(items, id: \.0) { title, value in
+                VStack(alignment: .leading) {
+                    Text(value).font(.title2.bold()).monospacedDigit()
+                    Text(title).font(.caption).foregroundStyle(.secondary)
+                }
+                .accessibilityElement(children: .combine)
+            }
+        }
+        .padding()
+        .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 14))
+    }
+
+    private var record: String {
+        "\(stats.wins)-\(stats.losses)" + (stats.ties > 0 ? "-\(stats.ties)" : "")
+    }
+}
+
+/// One player's games.
+private struct PlayerSeasonScreen: View {
+    let row: SeasonStats.Row
+    let teamID: UUID
+
+    var body: some View {
+        ScrollView {
+            if row.games.isEmpty {
+                ContentUnavailableView("No stats yet", systemImage: "chart.bar")
+            } else {
+                VStack(spacing: 16) {
+                    Panel(title: "Game by game") { StatTable(columns: StatTable.countColumns, rows: gameRows) }
+                    Panel(title: "Per game") { StatTable(columns: StatTable.averageColumns, rows: [averages]) }
+                }
+                .padding()
+            }
+        }
+        .background(Color(.systemGroupedBackground))
+        .navigationTitle(row.player.displayName)
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private var gameRows: [StatTable.Row] {
+        let games = row.games.map { entry in
+            let opponent = entry.game.side(ofTeam: teamID).map { entry.game.team($0.other).name } ?? ""
+            let day = entry.game.info.date.formatted(.dateTime.month(.defaultDigits).day())
+            return StatTable.Row(
+                id: entry.id.uuidString, number: day, name: opponent, values: StatTable.counts(entry.line)
+            )
+        }
+        return games + [.init(id: "total", name: "Total", values: StatTable.counts(row.line), isTotal: true)]
+    }
+
+    private var averages: StatTable.Row {
+        .init(id: "average", name: "Average", values: StatTable.averages(row.line, games: row.gamesPlayed))
+    }
+}
