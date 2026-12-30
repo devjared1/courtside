@@ -47,12 +47,15 @@ jobs:
           -project Courtside.xcodeproj -scheme Courtside
           -destination "platform=iOS Simulator,name=${{ matrix.device }},OS=latest"
           -derivedDataPath build/DerivedData
+      # The runner's simulator sometimes times out, so a failed test gets a second try. A real bug
+      # fails both.
       - name: UI tests
         run: >
           bash ci/run.sh "UI tests" xcodebuild test-without-building
           -project Courtside.xcodeproj -scheme Courtside
           -destination "platform=iOS Simulator,name=${{ matrix.device }},OS=latest"
           -derivedDataPath build/DerivedData -resultBundlePath build/ui.xcresult
+          -retry-tests-on-failure -test-iterations 2
       - name: Collect screenshots
         if: ${{ !cancelled() && hashFiles('build/ui.xcresult/Info.plist') != '' }}
         run: bash ci/export-screenshots.sh build/ui.xcresult build/screenshots

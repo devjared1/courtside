@@ -4,6 +4,7 @@ import SwiftUI
 /// Both scores, the period and team fouls.
 struct Scoreboard: View {
     let game: Game
+    let isCompact: Bool
     /// Nil when somebody is tracking the opponent properly.
     let onOpponentPoints: ((StatKind) -> Void)?
     let onEndPeriod: () -> Void
@@ -11,7 +12,8 @@ struct Scoreboard: View {
     var body: some View {
         HStack(alignment: .center) {
             score(.us)
-            VStack(spacing: 6) {
+            let middle = isCompact ? AnyLayout(HStackLayout(spacing: 8)) : AnyLayout(VStackLayout(spacing: 6))
+            middle {
                 Text(game.periodLabel).font(.title2.bold()).foregroundStyle(.white)
                 Button("End \(game.periodLabel)", action: onEndPeriod)
                     .font(.subheadline.weight(.semibold))
@@ -22,7 +24,7 @@ struct Scoreboard: View {
             .fixedSize()
             score(.them)
         }
-        .padding(.vertical, 8)
+        .padding(.vertical, isCompact ? 4 : 8)
         .padding(.horizontal, 12)
         .background(.black, in: .rect(cornerRadius: 14))
         .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
@@ -30,8 +32,8 @@ struct Scoreboard: View {
 
     private func score(_ side: Side) -> some View {
         let fouls = BoxScore(game: game, side: side, scope: .period(game.info.currentPeriod)).total.fouls
-        return VStack(spacing: 2) {
-            Text(game.team(side).name).font(.subheadline.weight(.medium)).lineLimit(1)
+        return VStack(spacing: isCompact ? 0 : 2) {
+            Text(game.team(side).name).font(isCompact ? .caption : .subheadline.weight(.medium)).lineLimit(1)
             if side == .them, let onOpponentPoints {
                 Menu {
                     Button("1 point") { onOpponentPoints(.freeThrowMade) }
@@ -48,7 +50,7 @@ struct Scoreboard: View {
             } else {
                 points(side)
             }
-            Text("Fouls \(fouls)").font(.caption).foregroundStyle(.white.opacity(0.75))
+            Text("Fouls \(fouls)").font(isCompact ? .caption2 : .caption).foregroundStyle(.white.opacity(0.75))
         }
         .foregroundStyle(.white)
         .frame(maxWidth: .infinity)
@@ -56,7 +58,7 @@ struct Scoreboard: View {
 
     private func points(_ side: Side) -> some View {
         Text("\(game.points(side))")
-            .font(.system(size: 40, weight: .bold, design: .rounded))
+            .font(.system(size: isCompact ? 24 : 40, weight: .bold, design: .rounded))
             .monospacedDigit()
             .contentTransition(.numericText())
     }
@@ -67,6 +69,8 @@ struct PlayerGrid: View {
     let box: BoxScore
     let players: [Player]
     let color: Color
+    /// Larger tiles, where there is room.
+    let isRoomy: Bool
     let selected: LiveGameScreen.Credit?
     let onTap: (LiveGameScreen.Credit) -> Void
     let onAdd: () -> Void
@@ -75,7 +79,7 @@ struct PlayerGrid: View {
 
     var body: some View {
         let lines = Dictionary(uniqueKeysWithValues: box.rows.map { ($0.id, $0.line) })
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: tileWidth), spacing: 8)], spacing: 8) {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: isRoomy ? tileWidth * 1.6 : tileWidth), spacing: 8)], spacing: 8) {
             ForEach(players) { player in
                 playerTile(player, lines[player.id] ?? StatLine())
             }
@@ -97,16 +101,16 @@ struct PlayerGrid: View {
         let inFoulTrouble = line.fouls >= 4
         return tile(isSelected: isSelected, action: { onTap(.player(player.id)) }) {
             Text(player.number.isEmpty ? "–" : player.number)
-                .font(.title3.bold())
+                .font(isRoomy ? .title.bold() : .title3.bold())
                 .monospacedDigit()
-            Text(player.name.split(separator: " ").last.map(String.init) ?? " ").font(.caption2)
+            Text(player.name.split(separator: " ").last.map(String.init) ?? " ").font(isRoomy ? .subheadline : .caption2)
             HStack(spacing: 4) {
                 Text("\(line.points)p")
                 Text("\(line.fouls)f")
                     .fontWeight(inFoulTrouble ? .bold : .regular)
                     .foregroundStyle(inFoulTrouble && !isSelected ? AnyShapeStyle(.red) : AnyShapeStyle(.primary))
             }
-            .font(.caption2)
+            .font(isRoomy ? .subheadline : .caption2)
             .monospacedDigit()
         }
         .accessibilityLabel("\(player.number) \(player.name), \(line.points) points, \(line.fouls) fouls")
@@ -121,7 +125,7 @@ struct PlayerGrid: View {
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
                 .padding(.horizontal, 2)
-                .frame(maxWidth: .infinity, minHeight: 62)
+                .frame(maxWidth: .infinity, minHeight: isRoomy ? 92 : 62)
                 .foregroundStyle(isSelected ? .white : .primary)
                 .background(
                     isSelected ? color : Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 10)
@@ -136,6 +140,8 @@ struct PlayerGrid: View {
 /// The twelve stats. Makes are solid and misses are outlined, so they differ by more than colour.
 struct StatPad: View {
     let color: Color
+    /// Buttons grow to fill the space they get, up to this.
+    let tallestButton: CGFloat
     let armed: StatKind?
     let onTap: (StatKind) -> Void
 
@@ -167,7 +173,7 @@ struct StatPad: View {
                 .multilineTextAlignment(.center)
                 .lineLimit(2)
                 .minimumScaleFactor(0.8)
-                .frame(maxWidth: .infinity, minHeight: 50)
+                .frame(maxWidth: .infinity, minHeight: 44, maxHeight: tallestButton)
                 .foregroundStyle(isMade ? Color.white : isMissed ? color : .primary)
                 .background(
                     isMade ? color : Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 10)
@@ -199,7 +205,7 @@ struct StatPad: View {
     }
 }
 
-/// The last stat recorded on this phone with Undo, or what to tap next.
+/// The last stat recorded on this phone, with Undo, and what to tap next while a tap is half finished.
 struct LastPlayBar: View {
     let prompt: String?
     let last: StatEvent?
@@ -208,11 +214,19 @@ struct LastPlayBar: View {
 
     var body: some View {
         HStack {
-            Text(prompt ?? last.map(describe) ?? "Tap a player, then a stat")
-                .font(.subheadline)
-                .fontWeight(prompt == nil ? .regular : .semibold)
-                .lineLimit(2)
-                .accessibilityIdentifier("lastPlay")
+            VStack(alignment: .leading, spacing: 1) {
+                if let prompt { Text(prompt).fontWeight(.semibold) }
+                if let last {
+                    Text(describe(last))
+                        .foregroundStyle(prompt == nil ? .primary : .secondary)
+                        .accessibilityIdentifier("lastPlay")
+                } else if prompt == nil {
+                    Text("Tap a player, then a stat")
+                }
+            }
+            .font(.subheadline)
+            .lineLimit(1)
+            .minimumScaleFactor(0.8)
             Spacer()
             Button(action: onUndo) { Label("Undo", systemImage: "arrow.uturn.backward") }
                 .buttonStyle(.bordered)

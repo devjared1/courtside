@@ -12,7 +12,7 @@ log="$(mktemp)"
 status=${PIPESTATUS[0]}
 
 if [ "$status" -ne 0 ]; then
-  errors=$(grep -E '(error|failed|Fatal)[: ]' "$log" | sed "s|$PWD/||g" | sort -u | head -n 40)
+  errors=$(grep -E '(error|failed|Fatal)[: ]' "$log" | grep -v IDELaunchParametersSnapshot | sed "s|$PWD/||g" | sort -u | head -n 40)
   [ -n "$errors" ] || errors=$(tail -n 25 "$log")
   errors=${errors//'%'/'%25'}
   errors=${errors//$'\r'/}

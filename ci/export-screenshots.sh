@@ -17,4 +17,8 @@ for test in json.loads((raw / "manifest.json").read_text()):
         if name:
             shutil.copy(raw / item["exportedFileName"], out / (name.group(1) + ".png"))
 PY
+# The simulator takes these in the screen's own portrait orientation. Turn them the right way up.
+for image in "$2"/*-landscape.png; do
+  [ -e "$image" ] && sips --rotate 270 "$image" > /dev/null
+done
 ls "$2"

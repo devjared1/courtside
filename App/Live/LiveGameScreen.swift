@@ -8,6 +8,8 @@ struct LiveGameScreen: View {
     let onFinish: () -> Void
 
     @Environment(AppModel.self) private var model
+    @Environment(\.horizontalSizeClass) private var horizontalSize
+    @Environment(\.verticalSizeClass) private var verticalSize
     @State private var selected: Credit?
     @State private var armed: StatKind?
     /// Counts recorded stats, to trigger the haptic.
@@ -47,30 +49,18 @@ struct LiveGameScreen: View {
         let peerSide = model.sync.peerSide(in: gameID)
         return GeometryReader { space in
             let isWide = space.size.width > space.size.height
-            let layout = isWide
-                ? AnyLayout(HStackLayout(alignment: .top, spacing: 12))
-                : AnyLayout(VStackLayout(spacing: 12))
-            VStack(spacing: 10) {
-                Scoreboard(
-                    game: game,
-                    // With nobody tracking the opponent, their score can still be kept from here.
-                    onOpponentPoints: side == .us && peerSide != .them ? { addOpponentPoints($0) } : nil,
-                    onEndPeriod: { isEndingPeriod = true }
-                )
-                if peerSide != side.other { sidePicker(game) }
-                layout {
-                    ScrollView {
-                        PlayerGrid(
-                            box: BoxScore(game: game, side: side), players: game.team(side).activePlayers,
-                            color: side.color, selected: selected, onTap: tapPlayer, onAdd: { sheet = .addPlayer }
-                        )
+            Group {
+                if isWide {
+                    HStack(alignment: .top, spacing: 12) {
+                        VStack(spacing: 10) { scoresAndPlayers(game, side, peerSide) }
+                        VStack(spacing: 8) { padAndLastPlay(game, side, tallestButton: 100) }
+                            .frame(width: space.size.width * 0.46)
                     }
-                    .scrollBounceBehavior(.basedOnSize)
-                    StatPad(color: side.color, armed: armed, onTap: tapStat)
-                        .frame(maxWidth: isWide ? space.size.width * 0.5 : .infinity)
-                }
-                LastPlayBar(prompt: prompt(game, side), last: game.lastEvent(by: model.deviceID), game: game) {
-                    model.change(gameID) { [deviceID = model.deviceID] in $0.undoLast(by: deviceID) }
+                } else {
+                    VStack(spacing: 10) {
+                        scoresAndPlayers(game, side, peerSide)
+                        padAndLastPlay(game, side, tallestButton: isRoomy ? 84 : 50)
+                    }
                 }
             }
             .padding(.horizontal, 12)
@@ -102,6 +92,38 @@ struct LiveGameScreen: View {
             model.sync.resume(gameID)
         }
         .onDisappear { UIApplication.shared.isIdleTimerDisabled = false }
+    }
+
+    /// An iPad, whichever way up.
+    private var isRoomy: Bool { horizontalSize == .regular && verticalSize == .regular }
+
+    @ViewBuilder
+    private func scoresAndPlayers(_ game: Game, _ side: Side, _ peerSide: Side?) -> some View {
+        Scoreboard(
+            game: game,
+            // A phone on its side has little height to spare.
+            isCompact: verticalSize == .compact,
+            // With nobody tracking the opponent, their score can still be kept from here.
+            onOpponentPoints: side == .us && peerSide != .them ? { addOpponentPoints($0) } : nil,
+            onEndPeriod: { isEndingPeriod = true }
+        )
+        if peerSide != side.other { sidePicker(game) }
+        ScrollView {
+            PlayerGrid(
+                box: BoxScore(game: game, side: side), players: game.team(side).activePlayers,
+                color: side.color, isRoomy: isRoomy, selected: selected,
+                onTap: tapPlayer, onAdd: { sheet = .addPlayer }
+            )
+        }
+        .scrollBounceBehavior(.basedOnSize)
+    }
+
+    @ViewBuilder
+    private func padAndLastPlay(_ game: Game, _ side: Side, tallestButton: CGFloat) -> some View {
+        StatPad(color: side.color, tallestButton: tallestButton, armed: armed, onTap: tapStat)
+        LastPlayBar(prompt: prompt(game, side), last: game.lastEvent(by: model.deviceID), game: game) {
+            model.change(gameID) { [deviceID = model.deviceID] in $0.undoLast(by: deviceID) }
+        }
     }
 
     private func sidePicker(_ game: Game) -> some View {
